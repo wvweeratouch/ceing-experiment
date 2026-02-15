@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CEING Experiment</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a0a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;overflow:hidden;height:100vh;display:flex;flex-direction:column}
+
+/* ── TOP BAR ── */
+.top-bar{display:flex;justify-content:center;align-items:center;gap:10px;padding:6px 12px;background:#111;border-bottom:1px solid #222;flex-shrink:0}
+.scene-btn{padding:6px 16px;border:1px solid #333;border-radius:5px;background:#1a1a1a;color:#888;font-size:13px;cursor:pointer;transition:all .3s;letter-spacing:.5px}
+.scene-btn:hover{border-color:#555;color:#ccc}
+.scene-btn.active-1{border-color:#4a1a7e;color:#d4af37;background:#1a0a3e}
+.scene-btn.active-2{border-color:#00e5ff;color:#00e5ff;background:#001a1f}
+.scene-btn.active-3{border-color:#6688cc;color:#aaccff;background:#0a0a1e}
+.scene-btn.active-4{border-color:#d4af37;color:#d4af37;background:#1a1008}
+.tool-btn{padding:5px 10px;border:1px solid #333;border-radius:5px;background:#1a1a1a;color:#888;font-size:13px;cursor:pointer;transition:all .3s}
+.tool-btn:hover{border-color:#555;color:#ccc}
+.tool-btn.on{border-color:#4f4;color:#4f4}
+
+/* ── MAIN LAYOUT ── */
+.main-layout{flex:1;display:flex;min-height:0;overflow:hidden}
+
+/* Left: Controls */
+.controls-panel{width:200px;background:#0e0e0e;border-right:1px solid #1a1a1a;padding:8px;overflow-y:auto;flex-shrink:0;font-size:10px}
+.ctrl-section{margin-bottom:10px}
+.ctrl-section h4{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#555;margin-bottom:4px;font-weight:500}
+.ctrl-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:3px}
+.ctrl-row label{color:#777;font-size:10px;flex-shrink:0}
+.ctrl-row input[type=range]{width:70px;height:3px;accent-color:#888;cursor:pointer}
+.ctrl-row .ctrl-val{color:#aaa;font-size:9px;width:30px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* Center: Stage */
+.stage-area{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.stage-wrap{flex:1;display:flex;justify-content:center;align-items:center;position:relative;min-height:0}
+#mainCanvas{background:#0a0a0a;border-radius:3px;max-width:100%;max-height:100%}
+
+/* Camera preview overlay */
+.cam-preview{position:absolute;bottom:8px;left:8px;border:1px solid #333;border-radius:4px;overflow:hidden;background:#000;opacity:0.85}
+.cam-preview canvas{display:block}
+
+/* Preview bar */
+.preview-bar{display:flex;justify-content:center;gap:8px;padding:6px 10px;background:#0e0e0e;border-top:1px solid #1a1a1a;flex-shrink:0}
+.preview-card{text-align:center;cursor:pointer}
+.preview-card canvas{border:1px solid #222;border-radius:3px;display:block;margin-bottom:2px}
+.preview-card.active-1 canvas{border-color:#4a1a7e}
+.preview-card.active-2 canvas{border-color:#00e5ff}
+.preview-card.active-3 canvas{border-color:#6688cc}
+.preview-card.active-4 canvas{border-color:#d4af37}
+.preview-label{font-size:9px;color:#555;letter-spacing:.3px}
+
+/* Right: Dashboard */
+.dashboard-panel{width:210px;background:#0e0e0e;border-left:1px solid #1a1a1a;padding:8px;flex-shrink:0;font-size:10px;overflow-y:auto}
+.dashboard-panel h3{font-size:9px;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:4px;color:#555;font-weight:500}
+.dash-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:2px}
+.dash-label{color:#666;font-size:10px}
+.dash-value{color:#bbb;font-variant-numeric:tabular-nums;font-size:10px}
+.dash-bar{width:45px;height:3px;background:#1a1a1a;border-radius:2px;overflow:hidden;display:inline-block;vertical-align:middle;margin-left:3px}
+.dash-bar-fill{height:100%;border-radius:2px;transition:width .15s}
+.dash-status{display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:3px;vertical-align:middle}
+.dash-status.on{background:#4f4}
+.dash-status.off{background:#f44}
+.dash-status.fading{background:#fa0}
+
+/* Loading */
+.loading-indicator{position:absolute;top:50px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);color:#aaa;padding:6px 16px;border-radius:16px;font-size:12px;z-index:10;display:none;border:1px solid #333}
+.loading-indicator.show{display:block}
+
+/* Scene transition overlay */
+.scene-fade{position:absolute;inset:0;background:#0a0a0a;pointer-events:none;opacity:0;transition:opacity .3s}
+
+#webcam{display:none}
+#audioOverlay{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;z-index:100;cursor:pointer}
+#audioOverlay .title{font-size:26px;color:#d4af37;letter-spacing:3px;font-weight:300}
+#audioOverlay .sub{font-size:13px;color:#666;letter-spacing:1px}
+#audioOverlay.hidden{display:none}
+</style>
+</head>
+<body>
+
+<div id="audioOverlay">
+  <div class="title">CEING EXPERIMENT</div>
+  <div class="sub">click to begin</div>
+</div>
+
+<div class="top-bar" id="topBar">
+  <button class="scene-btn active-1" data-scene="1">1 Celestial</button>
+  <button class="scene-btn" data-scene="2">2 Plexus</button>
+  <button class="scene-btn" data-scene="3">3 Ghost</button>
+  <button class="scene-btn" data-scene="4">4 Mandala</button>
+  <span style="width:1px;height:20px;background:#333;margin:0 4px"></span>
+  <button class="tool-btn" id="flipBtn" title="Flip camera">Flip</button>
+  <button class="tool-btn" id="fsBtn" title="Fullscreen">&#x26F6;</button>
+</div>
+
+<div class="loading-indicator" id="loadingIndicator">Loading model...</div>
+
+<div class="main-layout">
+  <!-- Left: Controls -->
+  <div class="controls-panel" id="controlsPanel"></div>
+
+  <!-- Center: Stage -->
+  <div class="stage-area">
+    <div class="stage-wrap">
+      <canvas id="mainCanvas" width="960" height="540"></canvas>
+      <div class="scene-fade" id="sceneFade"></div>
+      <div class="cam-preview" id="camPreview">
+        <canvas id="camCanvas" width="160" height="90"></canvas>
+      </div>
+    </div>
+    <div class="preview-bar" id="previewBar">
+      <div class="preview-card active-1" data-scene="1"><canvas id="prev1" width="140" height="78"></canvas><div class="preview-label">Celestial</div></div>
+      <div class="preview-card" data-scene="2"><canvas id="prev2" width="140" height="78"></canvas><div class="preview-label">Plexus</div></div>
+      <div class="preview-card" data-scene="3"><canvas id="prev3" width="140" height="78"></canvas><div class="preview-label">Ghost</div></div>
+      <div class="preview-card" data-scene="4"><canvas id="prev4" width="140" height="78"></canvas><div class="preview-label">Mandala</div></div>
+    </div>
+  </div>
+
+  <!-- Right: Dashboard -->
+  <div class="dashboard-panel" id="dashboard"></div>
+</div>
+
+<video id="webcam" autoplay playsinline></video>
+
+<script>
+// ─── CONFIG (controllable per scene) ─────────────────────────────────
+const config = {
+  // Scene 2
+  s2_retrigger: 50,       // ms cooldown between beats
+  s2_velThreshold: 0.02,  // min velocity to trigger
+  // Scene 3
+  s3_bellCooldown: 300,   // ms between bells
+  s3_bellThreshold: 0.04, // min velocity for bell
+  s3_fadeRate: 0.05,      // ghost trail fade speed
+  s3_energySmooth: 0.85,  // energy smoothing (higher = slower)
+  // Scene 4
+  s4_noteCooldown: 120,   // ms between notes
+  s4_noteThreshold: 0.015,
+  // Global
+  falloffDuration: 2000,  // ms to fade when detection lost
+  cameraFlipped: false,
+};
+
+// ─── STATE ───────────────────────────────────────────────────────────
+const state = {
+  activeScene: 1,
+  hands: null, prevHands: null, lastBeatTime: 0,
+  pose: null, prevPose: null, poseHistory: [],
+  audioStarted: false,
+  activeModel: null, handsInstance: null, poseInstance: null,
+  cameraStream: null, time: 0, frameCount: 0,
+  celestialParticles: [],
+  dashHandVelocity: 0, dashFingerSpread: 0,
+  dashBellsTriggered: 0, dashNoteDensity: 0,
+  dashLastNote: '', dashGhostEnergy: 0, dashLastBellType: '',
+  lastBellTime: 0,
+  lastKnownPose: null, lastKnownHands: null,
+  poseLostTime: 0, handsLostTime: 0,
+  poseConfidence: 1, handsConfidence: 1,
+  // Scene transition
+  transitioning: false, fadeAlpha: 0,
+};
+
+const BODY_LANDMARKS = [0,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32];
+const BODY_CONNECTIONS = [
+  [11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],
+  [23,25],[25,27],[24,26],[26,28],[15,17],[15,19],[15,21],
+  [16,18],[16,20],[16,22],[27,29],[27,31],[28,30],[28,32]
+];
+const POSE_CONNECTIONS_FULL = [
+  [11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],
+  [23,25],[25,27],[24,26],[26,28],[0,1],[1,2],[2,3],[3,7],
+  [0,4],[4,5],[5,6],[6,8],[9,10],[15,17],[15,19],[15,21],
+  [16,18],[16,20],[16,22],[27,29],[27,31],[28,30],[28,32]
+];
+const HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]
+];
+
+// ─── DOM ─────────────────────────────────────────────────────────────
+const mainCanvas = document.getElementById('mainCanvas');
+const ctx = mainCanvas.getContext('2d');
+const video = document.getElementById('webcam');
+const overlay = document.getElementById('audioOverlay');
+const loadingEl = document.getElementById('loadingIndicator');
+const dashboardEl = document.getElementById('dashboard');
+const controlsEl = document.getElementById('controlsPanel');
+const sceneFade = document.getElementById('sceneFade');
+const camCanvas = document.getElementById('camCanvas');
+const camCtx = camCanvas.getContext('2d');
+const prevCanvases = [document.getElementById('prev1'),document.getElementById('prev2'),document.getElementById('prev3'),document.getElementById('prev4')];
+const prevCtxs = prevCanvases.map(c => c.getContext('2d'));
+
+const ghostCanvas = document.createElement('canvas');
+ghostCanvas.width=960;ghostCanvas.height=540;
+const ghostCtx = ghostCanvas.getContext('2d');
+ghostCtx.fillStyle='#050514';ghostCtx.fillRect(0,0,960,540);
+
+const mandalaCanvas = document.createElement('canvas');
+mandalaCanvas.width=960;mandalaCanvas.height=540;
+const mandalaCtx = mandalaCanvas.getContext('2d');
+mandalaCtx.fillStyle='#0a0a0a';mandalaCtx.fillRect(0,0,960,540);
+
+// ─── AUDIO ───────────────────────────────────────────────────────────
+let audioCtx=null, masterGain=null;
+function initAudio(){
+  audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  masterGain=audioCtx.createGain();masterGain.gain.value=0.7;
+  const dl=audioCtx.createDelay(1);dl.delayTime.value=0.18;
+  const fb=audioCtx.createGain();fb.gain.value=0.35;
+  const rf=audioCtx.createBiquadFilter();rf.type='lowpass';rf.frequency.value=3000;
+  const rs=audioCtx.createGain();rs.gain.value=0.3;
+  masterGain.connect(audioCtx.destination);
+  rs.connect(dl);dl.connect(rf);rf.connect(fb);fb.connect(dl);rf.connect(audioCtx.destination);
+  masterGain.connect(rs);
+  state.audioStarted=true;
+}
+
+// ── Scene 2 sounds ──
+function playKick(v){if(!audioCtx)return;const t=audioCtx.currentTime;const o=audioCtx.createOscillator();const g=audioCtx.createGain();o.type='sine';o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(40,t+.12);g.gain.setValueAtTime(Math.min(v*.6,.8),t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(g);g.connect(masterGain);o.start(t);o.stop(t+.35)}
+function playHiHat(v){if(!audioCtx)return;const t=audioCtx.currentTime;const b=audioCtx.createBuffer(1,audioCtx.sampleRate*.06,audioCtx.sampleRate);const d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const s=audioCtx.createBufferSource();s.buffer=b;const f=audioCtx.createBiquadFilter();f.type='highpass';f.frequency.value=7000;const g=audioCtx.createGain();g.gain.setValueAtTime(Math.min(v*.3,.5),t);g.gain.exponentialRampToValueAtTime(.001,t+.06);s.connect(f);f.connect(g);g.connect(masterGain);s.start(t);s.stop(t+.08)}
+function playSnare(v){if(!audioCtx)return;const t=audioCtx.currentTime;const b=audioCtx.createBuffer(1,audioCtx.sampleRate*.12,audioCtx.sampleRate);const d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const s=audioCtx.createBufferSource();s.buffer=b;const f=audioCtx.createBiquadFilter();f.type='bandpass';f.frequency.value=3000;const ng=audioCtx.createGain();ng.gain.setValueAtTime(Math.min(v*.3,.4),t);ng.gain.exponentialRampToValueAtTime(.001,t+.12);s.connect(f);f.connect(ng);ng.connect(masterGain);const o=audioCtx.createOscillator();const og=audioCtx.createGain();o.type='sine';o.frequency.setValueAtTime(200,t);o.frequency.exponentialRampToValueAtTime(80,t+.05);og.gain.setValueAtTime(Math.min(v*.4,.5),t);og.gain.exponentialRampToValueAtTime(.001,t+.1);o.connect(og);og.connect(masterGain);s.start(t);s.stop(t+.15);o.start(t);o.stop(t+.12)}
+
+// ── Scene 3 bell types ──
+const bellJoints=[0,15,16,23,24,27,28];
+const bellTypes={
+  0:{name:'Temple',baseFreq:120,ratio:2.76,modIdx:6,decay:2.5,vol:.3},
+  15:{name:'Bowl L',baseFreq:180,ratio:3.5,modIdx:4,decay:3,vol:.2},
+  16:{name:'Bowl R',baseFreq:220,ratio:3.5,modIdx:4,decay:3,vol:.2},
+  23:{name:'Gong L',baseFreq:65,ratio:1.41,modIdx:10,decay:4,vol:.25},
+  24:{name:'Gong R',baseFreq:80,ratio:1.41,modIdx:10,decay:4,vol:.25},
+  27:{name:'Chime L',baseFreq:800,ratio:5.43,modIdx:3,decay:1.2,vol:.15},
+  28:{name:'Chime R',baseFreq:900,ratio:5.43,modIdx:3,decay:1.2,vol:.15},
+};
+function playBellType(ji,v){
+  if(!audioCtx)return;const bell=bellTypes[ji];if(!bell)return;
+  const t=audioCtx.currentTime;
+  const m=audioCtx.createOscillator(),mg=audioCtx.createGain();
+  m.type='sine';m.frequency.value=bell.baseFreq*bell.ratio;
+  mg.gain.setValueAtTime(bell.baseFreq*(bell.modIdx+v*4),t);
+  mg.gain.exponentialRampToValueAtTime(bell.baseFreq*.05,t+bell.decay);
+  const c=audioCtx.createOscillator(),cg=audioCtx.createGain();
+  c.type='sine';c.frequency.value=bell.baseFreq;
+  const vol=Math.min(v*bell.vol,bell.vol);
+  cg.gain.setValueAtTime(vol,t);cg.gain.exponentialRampToValueAtTime(.001,t+bell.decay);
+  const o2=audioCtx.createOscillator(),g2=audioCtx.createGain();
+  o2.type='sine';o2.frequency.value=bell.baseFreq*2.01;
+  g2.gain.setValueAtTime(vol*.3,t);g2.gain.exponentialRampToValueAtTime(.001,t+bell.decay*.7);
+  m.connect(mg);mg.connect(c.frequency);c.connect(cg);cg.connect(masterGain);
+  o2.connect(g2);g2.connect(masterGain);
+  m.start(t);c.start(t);o2.start(t);
+  m.stop(t+bell.decay+.1);c.stop(t+bell.decay+.1);o2.stop(t+bell.decay+.1);
+  state.dashLastBellType=bell.name;state.dashLastNote=bell.name;
+}
+
+// ── Scene 4 melodic notes (C3-A4) ──
+const pentatonicScale=[130.81,146.83,164.81,196,220,261.63,293.66,329.63,392,440];
+const pentatonicNames=['C3','D3','E3','G3','A3','C4','D4','E4','G4','A4'];
+let lastNoteIdx=0,noteScheduleTime=0;
+function playMelodicNote(ji,v){
+  if(!audioCtx)return;const t=audioCtx.currentTime;
+  const dir=Math.random()>.5?1:-1,step=Math.random()>.3?1:2;
+  let ni=lastNoteIdx+dir*step;
+  if(ni<0)ni=pentatonicScale.length-1;if(ni>=pentatonicScale.length)ni=0;
+  if(Math.random()>.7)ni=ji%pentatonicScale.length;
+  lastNoteIdx=ni;const freq=pentatonicScale[ni];
+  const o=audioCtx.createOscillator(),o2=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.type='sine';o.frequency.value=freq;o2.type='triangle';o2.frequency.value=freq;
+  const vol=Math.min(v*.15,.2);
+  g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(vol,t+.03);
+  g.gain.setValueAtTime(vol,t+.15);g.gain.exponentialRampToValueAtTime(.001,t+.6);
+  o.connect(g);o2.connect(g);g.connect(masterGain);
+  o.start(t);o2.start(t);o.stop(t+.65);o2.stop(t+.65);
+  state.dashLastNote=pentatonicNames[ni];
+}
+
+// ─── PARTICLES ───────────────────────────────────────────────────────
+function initParticles(){state.celestialParticles=[];for(let i=0;i<80;i++)state.celestialParticles.push({x:Math.random()*960,y:Math.random()*540,r:Math.random()*1.5+.3,vx:(Math.random()-.5)*.15,vy:(Math.random()-.5)*.1,alpha:Math.random()*.6+.2,tw:Math.random()*.02+.005})}
+initParticles();
+
+// ─── GRACEFUL FALLOFF ────────────────────────────────────────────────
+function getActivePose(){
+  if(state.pose){state.lastKnownPose=state.pose;state.poseLostTime=0;state.poseConfidence=1;return{pose:state.pose,confidence:1}}
+  if(state.lastKnownPose){if(!state.poseLostTime)state.poseLostTime=performance.now();const c=Math.max(0,1-(performance.now()-state.poseLostTime)/config.falloffDuration);state.poseConfidence=c;if(c>0)return{pose:state.lastKnownPose,confidence:c}}
+  state.poseConfidence=0;return{pose:null,confidence:0};
+}
+function getActiveHands(){
+  if(state.hands){state.lastKnownHands=state.hands;state.handsLostTime=0;state.handsConfidence=1;return{hands:state.hands,confidence:1}}
+  if(state.lastKnownHands){if(!state.handsLostTime)state.handsLostTime=performance.now();const c=Math.max(0,1-(performance.now()-state.handsLostTime)/config.falloffDuration);state.handsConfidence=c;if(c>0)return{hands:state.lastKnownHands,confidence:c}}
+  state.handsConfidence=0;return{hands:null,confidence:0};
+}
+
+// ─── RENDER SCENES ───────────────────────────────────────────────────
+function renderCelestial(c,w,h,isP){
+  const t=state.time*.3;const gr=c.createLinearGradient(0,0,0,h);const sh=(Math.sin(t*.5)+1)*.5;
+  gr.addColorStop(0,'#0a0520');gr.addColorStop(.2+sh*.1,'#1a0a3e');gr.addColorStop(.4+sh*.05,'#4a1a7e');
+  gr.addColorStop(.65,lerpColor('#4a1a7e','#d4af37',(Math.sin(t*.3)+1)*.5));
+  gr.addColorStop(.85,'#d4af37');gr.addColorStop(1,'#1a0a3e');
+  c.fillStyle=gr;c.fillRect(0,0,w,h);
+  if(!isP){const sx=w/960;state.celestialParticles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x=960;if(p.x>960)p.x=0;if(p.y<0)p.y=540;if(p.y>540)p.y=0;const tw=(Math.sin(state.time*p.tw*60+p.x)+1)*.5;c.beginPath();c.arc(p.x*sx,p.y*(h/540),p.r*sx*(.7+tw*.6),0,Math.PI*2);c.fillStyle=`rgba(255,255,240,${p.alpha*(.4+tw*.6)})`;c.fill()})}
+  else{for(let i=0;i<10;i++){c.beginPath();c.arc((i*37+state.time*2)%w,(i*53+10)%h,1,0,Math.PI*2);c.fillStyle='rgba(255,255,240,.5)';c.fill()}}
+}
+
+function renderPlexus(c,w,h,isP){
+  c.fillStyle='#0a0a0a';c.fillRect(0,0,w,h);
+  const{hands,confidence}=getActiveHands();
+  if(!hands){c.fillStyle='#00e5ff';c.font=isP?'9px Segoe UI':'16px Segoe UI';c.textAlign='center';c.fillText('Show your hands',w/2,h/2);return}
+  const a=confidence,lm=[];
+  hands.forEach(hand=>hand.forEach(l=>lm.push({x:l.x*w,y:l.y*h,z:l.z})));
+  const mx=isP?80:400;
+  for(let i=0;i<lm.length;i++)for(let j=i+1;j<lm.length;j++){const dx=lm[i].x-lm[j].x,dy=lm[i].y-lm[j].y,d=Math.sqrt(dx*dx+dy*dy);if(d<mx){const al=(1-d/mx)*.5*a;c.beginPath();c.moveTo(lm[i].x,lm[i].y);c.lineTo(lm[j].x,lm[j].y);c.strokeStyle=`rgba(0,229,255,${al})`;c.lineWidth=isP?.5:al>.25?1.5:.8;c.stroke()}}
+  lm.forEach(l=>{c.beginPath();c.arc(l.x,l.y,isP?1.5:3,0,Math.PI*2);c.fillStyle=`rgba(0,229,255,${a})`;c.fill();if(!isP){c.beginPath();c.arc(l.x,l.y,7,0,Math.PI*2);c.fillStyle=`rgba(0,229,255,${.12*a})`;c.fill()}});
+}
+
+function energyColor(e,a){let r,g,b;if(e<.33){const t=e/.33;r=30+t*80|0;g=100+t*60|0;b=200+t*55|0}else if(e<.66){const t=(e-.33)/.33;r=110+t*120|0;g=60-t*30|0;b=220-t*40|0}else{const t=(e-.66)/.34;r=230+t*25|0;g=80+t*120|0;b=30+t*80|0}return`rgba(${r},${g},${b},${a})`}
+
+function renderGhost(c,w,h,isP){
+  if(isP){c.drawImage(ghostCanvas,0,0,w,h);return}
+  ghostCtx.fillStyle=`rgba(5,5,20,${config.s3_fadeRate})`;ghostCtx.fillRect(0,0,960,540);
+  const{pose,confidence}=getActivePose();
+  if(!pose&&!state.poseHistory.length&&!state.lastKnownPose){c.fillStyle='#050514';c.fillRect(0,0,w,h);c.fillStyle='#aaccff';c.font='16px Segoe UI';c.textAlign='center';c.fillText('Move your body',w/2,h/2);return}
+  const en=state.dashGhostEnergy;
+  if(pose){const cf=confidence;
+    BODY_CONNECTIONS.forEach(([a,b])=>{const la=pose[a],lb=pose[b];if(!la||!lb||(la.visibility||0)<.3||(lb.visibility||0)<.3)return;ghostCtx.beginPath();ghostCtx.moveTo(la.x*960,la.y*540);ghostCtx.lineTo(lb.x*960,lb.y*540);ghostCtx.strokeStyle=energyColor(en,(.08+en*.12)*cf);ghostCtx.lineWidth=.8+en*1.5;ghostCtx.stroke()});
+    BODY_LANDMARKS.forEach(i=>{const lm=pose[i];if(!lm||(lm.visibility||0)<.4)return;const x=lm.x*960,y=lm.y*540,r=2+en*8;const gr=ghostCtx.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,energyColor(en,(.4+en*.3)*cf));gr.addColorStop(.6,energyColor(en,.1*cf));gr.addColorStop(1,energyColor(en,0));ghostCtx.beginPath();ghostCtx.arc(x,y,r,0,Math.PI*2);ghostCtx.fillStyle=gr;ghostCtx.fill()});
+  }
+  c.drawImage(ghostCanvas,0,0,w,h);
+}
+
+function renderMandala(c,w,h,isP){
+  if(isP){c.drawImage(mandalaCanvas,0,0,w,h);return}
+  mandalaCtx.fillStyle='rgba(10,8,5,.03)';mandalaCtx.fillRect(0,0,960,540);
+  const{pose,confidence}=getActivePose();
+  if(pose){const cx=480,cy=270,colors=['#d4af37','#c87533','#e8967a','#8b1a1a'];
+    const ah=Math.round(96*confidence).toString(16).padStart(2,'0');
+    for(let f=0;f<8;f++){const ang=(f/8)*Math.PI*2,mir=f%2===0?1:-1;
+      mandalaCtx.save();mandalaCtx.translate(cx,cy);mandalaCtx.rotate(ang);mandalaCtx.scale(mir,1);mandalaCtx.translate(-cx,-cy);
+      pose.forEach((lm,i)=>{if((lm.visibility||0)<.4)return;mandalaCtx.beginPath();mandalaCtx.arc(lm.x*960,lm.y*540,2,0,Math.PI*2);mandalaCtx.fillStyle=colors[i%4]+ah;mandalaCtx.fill()});
+      BODY_CONNECTIONS.forEach(([a,b])=>{const la=pose[a],lb=pose[b];if(!la||!lb||(la.visibility||0)<.3||(lb.visibility||0)<.3)return;mandalaCtx.beginPath();mandalaCtx.moveTo(la.x*960,la.y*540);mandalaCtx.lineTo(lb.x*960,lb.y*540);mandalaCtx.strokeStyle=`rgba(212,175,55,${.08*confidence})`;mandalaCtx.lineWidth=1;mandalaCtx.stroke()});
+      mandalaCtx.restore()}}
+  c.drawImage(mandalaCanvas,0,0,w,h);
+}
+
+// ─── CAMERA PREVIEW with model overlay ───────────────────────────────
+function renderCamPreview(){
+  if(video.readyState<2)return;
+  camCtx.save();
+  if(config.cameraFlipped){camCtx.translate(160,0);camCtx.scale(-1,1)}
+  camCtx.drawImage(video,0,0,160,90);
+  camCtx.restore();
+  // Draw model overlay
+  camCtx.save();
+  if(config.cameraFlipped){camCtx.translate(160,0);camCtx.scale(-1,1)}
+  if(state.activeModel==='hands'&&state.hands){
+    state.hands.forEach(hand=>{
+      HAND_CONNECTIONS.forEach(([a,b])=>{
+        camCtx.beginPath();camCtx.moveTo(hand[a].x*160,hand[a].y*90);camCtx.lineTo(hand[b].x*160,hand[b].y*90);
+        camCtx.strokeStyle='rgba(0,229,255,.6)';camCtx.lineWidth=1;camCtx.stroke()});
+      hand.forEach(lm=>{camCtx.beginPath();camCtx.arc(lm.x*160,lm.y*90,2,0,Math.PI*2);camCtx.fillStyle='#0f0';camCtx.fill()})});
+  }
+  if(state.activeModel==='pose'&&state.pose){
+    POSE_CONNECTIONS_FULL.forEach(([a,b])=>{const la=state.pose[a],lb=state.pose[b];if(!la||!lb||(la.visibility||0)<.3||(lb.visibility||0)<.3)return;camCtx.beginPath();camCtx.moveTo(la.x*160,la.y*90);camCtx.lineTo(lb.x*160,lb.y*90);camCtx.strokeStyle='rgba(0,255,128,.5)';camCtx.lineWidth=1;camCtx.stroke()});
+    state.pose.forEach(lm=>{if((lm.visibility||0)<.4)return;camCtx.beginPath();camCtx.arc(lm.x*160,lm.y*90,2,0,Math.PI*2);camCtx.fillStyle='#0f0';camCtx.fill()});
+  }
+  camCtx.restore();
+  // Label
+  camCtx.fillStyle='rgba(0,0,0,.5)';camCtx.fillRect(0,0,160,12);
+  camCtx.fillStyle='#888';camCtx.font='9px Segoe UI';camCtx.textAlign='left';
+  const label=state.activeModel==='hands'?'Hands model':state.activeModel==='pose'?'Pose model':'No model';
+  camCtx.fillText(label+(config.cameraFlipped?' [flipped]':''),3,9);
+}
+
+// ─── HELPERS ─────────────────────────────────────────────────────────
+function lerpColor(c1,c2,t){const p=(s,o)=>parseInt(s.slice(o,o+2),16);return`rgb(${Math.round(p(c1,1)+(p(c2,1)-p(c1,1))*t)},${Math.round(p(c1,3)+(p(c2,3)-p(c1,3))*t)},${Math.round(p(c1,5)+(p(c2,5)-p(c1,5))*t)})`}
+function dist(a,b){return Math.sqrt((a.x-b.x)**2+(a.y-b.y)**2+((a.z||0)-(b.z||0))**2)}
+
+// ─── TRACKING + TRIGGERS ─────────────────────────────────────────────
+function processHandTracking(){
+  if(!state.hands||!state.prevHands)return;
+  const now=performance.now();
+  if(now-state.lastBeatTime<config.s2_retrigger)return;
+  state.hands.forEach((hand,hi)=>{const prev=state.prevHands[hi];if(!prev)return;
+    let tv=0;hand.forEach((lm,li)=>{if(!prev[li])return;tv+=dist(lm,prev[li])});
+    const av=tv/hand.length;state.dashHandVelocity=Math.max(state.dashHandVelocity,av);
+    const tips=[4,8,12,16,20];let sp=0;for(let i=0;i<5;i++)for(let j=i+1;j<5;j++)sp+=dist(hand[tips[i]],hand[tips[j]]);
+    state.dashFingerSpread=sp/10;
+    if(av>config.s2_velThreshold){state.lastBeatTime=now;const v=Math.min(av*15,1);
+      if(state.dashFingerSpread<.15)playKick(v);else if(state.dashFingerSpread>.4)playHiHat(v);else playSnare(v)}});
+}
+function processPoseTracking(){
+  if(!state.pose||!state.prevPose)return;const now=performance.now();
+  const aj=[0,11,12,13,14,15,16,23,24,25,26,27,28];
+  let tv=0,cnt=0;aj.forEach(j=>{const c=state.pose[j],p=state.prevPose[j];if(!c||!p||(c.visibility||0)<.4)return;tv+=dist(c,p);cnt++});
+  const avg=cnt>0?tv/cnt:0;
+  state.dashGhostEnergy=state.dashGhostEnergy*config.s3_energySmooth+Math.min(avg*12,1)*(1-config.s3_energySmooth);
+  if(state.activeScene===3&&now-state.lastBellTime>config.s3_bellCooldown){
+    let mx=0,mj=-1;bellJoints.forEach(j=>{const c=state.pose[j],p=state.prevPose[j];if(!c||!p||(c.visibility||0)<.5)return;const v=dist(c,p);if(v>mx){mx=v;mj=j}});
+    if(mx>config.s3_bellThreshold&&mj>=0){state.lastBellTime=now;playBellType(mj,Math.min(mx*8,1));state.dashBellsTriggered++}}
+  if(state.activeScene===4&&now-noteScheduleTime>config.s4_noteCooldown){
+    let mx=0,mi=0;aj.forEach((j,idx)=>{const c=state.pose[j],p=state.prevPose[j];if(!c||!p||(c.visibility||0)<.4)return;const v=dist(c,p);if(v>mx){mx=v;mi=idx}});
+    if(mx>config.s4_noteThreshold){noteScheduleTime=now;playMelodicNote(mi,Math.min(mx*10,1));state.dashNoteDensity=state.dashNoteDensity*.9+.1}}
+}
+
+// ─── MEDIAPIPE ───────────────────────────────────────────────────────
+async function ensureCamera(){
+  if(state.cameraStream)return;
+  try{state.cameraStream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:360,facingMode:'user'}});video.srcObject=state.cameraStream;await video.play()}catch(e){console.warn('Camera:',e)}
+}
+async function startHands(){
+  if(state.activeModel==='hands')return;showLoading('Loading Hands...');
+  if(state.poseInstance&&state.activeModel==='pose'){state.poseInstance.close();state.poseInstance=null}
+  await ensureCamera();
+  if(!state.handsInstance){state.handsInstance=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});state.handsInstance.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5});state.handsInstance.onResults(onHandResults)}
+  state.activeModel='hands';hideLoading();sendHands();
+}
+async function startPose(){
+  if(state.activeModel==='pose')return;showLoading('Loading Pose...');
+  if(state.handsInstance&&state.activeModel==='hands'){state.handsInstance.close();state.handsInstance=null}
+  await ensureCamera();
+  if(!state.poseInstance){state.poseInstance=new Pose({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`});state.poseInstance.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:.6,minTrackingConfidence:.5});state.poseInstance.onResults(onPoseResults)}
+  state.activeModel='pose';hideLoading();sendPose();
+}
+function stopAllModels(){
+  if(state.handsInstance&&state.activeModel==='hands'){state.handsInstance.close();state.handsInstance=null}
+  if(state.poseInstance&&state.activeModel==='pose'){state.poseInstance.close();state.poseInstance=null}
+  state.activeModel=null;state.hands=null;state.prevHands=null;state.pose=null;state.prevPose=null;
+}
+function sendHands(){if(state.activeModel!=='hands'||!state.handsInstance)return;if(video.readyState>=2)state.handsInstance.send({image:video}).then(()=>{if(state.activeModel==='hands')requestAnimationFrame(sendHands)});else requestAnimationFrame(sendHands)}
+function sendPose(){if(state.activeModel!=='pose'||!state.poseInstance)return;if(video.readyState>=2)state.poseInstance.send({image:video}).then(()=>{if(state.activeModel==='pose')requestAnimationFrame(sendPose)});else requestAnimationFrame(sendPose)}
+function onHandResults(r){state.prevHands=state.hands;state.hands=r.multiHandLandmarks&&r.multiHandLandmarks.length?r.multiHandLandmarks:null;if(state.activeScene===2)processHandTracking()}
+function onPoseResults(r){state.prevPose=state.pose;if(r.poseLandmarks){state.pose=r.poseLandmarks;if(state.activeScene===3){state.poseHistory.push(JSON.parse(JSON.stringify(r.poseLandmarks)));if(state.poseHistory.length>90)state.poseHistory.shift()}}else state.pose=null;if(state.activeScene===3||state.activeScene===4)processPoseTracking()}
+
+function showLoading(m){loadingEl.textContent=m;loadingEl.classList.add('show')}
+function hideLoading(){loadingEl.classList.remove('show')}
+
+// ─── CONTROLS PANEL ──────────────────────────────────────────────────
+function buildControls(){
+  const s=state.activeScene;
+  let html='';
+  // Global
+  html+=`<div class="ctrl-section"><h4>Global</h4>
+    <div class="ctrl-row"><label>Falloff</label><input type="range" min="500" max="5000" step="100" value="${config.falloffDuration}" data-cfg="falloffDuration"><span class="ctrl-val">${(config.falloffDuration/1000).toFixed(1)}s</span></div>
+  </div>`;
+
+  if(s===1){
+    html+=`<div class="ctrl-section"><h4>Scene 1 — Celestial</h4>
+      <div class="ctrl-row"><label>Visual only</label><span class="ctrl-val">—</span></div>
+    </div>`;
+  } else if(s===2){
+    html+=`<div class="ctrl-section"><h4>Scene 2 — Plexus</h4>
+      <div class="ctrl-row"><label>Retrigger</label><input type="range" min="10" max="300" step="5" value="${config.s2_retrigger}" data-cfg="s2_retrigger"><span class="ctrl-val">${config.s2_retrigger}ms</span></div>
+      <div class="ctrl-row"><label>Threshold</label><input type="range" min="0.005" max="0.06" step="0.005" value="${config.s2_velThreshold}" data-cfg="s2_velThreshold"><span class="ctrl-val">${config.s2_velThreshold.toFixed(3)}</span></div>
+    </div>`;
+  } else if(s===3){
+    html+=`<div class="ctrl-section"><h4>Scene 3 — Ghost</h4>
+      <div class="ctrl-row"><label>Bell rate</label><input type="range" min="100" max="800" step="25" value="${config.s3_bellCooldown}" data-cfg="s3_bellCooldown"><span class="ctrl-val">${config.s3_bellCooldown}ms</span></div>
+      <div class="ctrl-row"><label>Bell sens</label><input type="range" min="0.01" max="0.1" step="0.005" value="${config.s3_bellThreshold}" data-cfg="s3_bellThreshold"><span class="ctrl-val">${config.s3_bellThreshold.toFixed(3)}</span></div>
+      <div class="ctrl-row"><label>Fade rate</label><input type="range" min="0.01" max="0.15" step="0.005" value="${config.s3_fadeRate}" data-cfg="s3_fadeRate"><span class="ctrl-val">${config.s3_fadeRate.toFixed(3)}</span></div>
+      <div class="ctrl-row"><label>Smoothing</label><input type="range" min="0.5" max="0.98" step="0.01" value="${config.s3_energySmooth}" data-cfg="s3_energySmooth"><span class="ctrl-val">${config.s3_energySmooth.toFixed(2)}</span></div>
+    </div>`;
+  } else if(s===4){
+    html+=`<div class="ctrl-section"><h4>Scene 4 — Mandala</h4>
+      <div class="ctrl-row"><label>Note rate</label><input type="range" min="50" max="400" step="10" value="${config.s4_noteCooldown}" data-cfg="s4_noteCooldown"><span class="ctrl-val">${config.s4_noteCooldown}ms</span></div>
+      <div class="ctrl-row"><label>Note sens</label><input type="range" min="0.005" max="0.05" step="0.005" value="${config.s4_noteThreshold}" data-cfg="s4_noteThreshold"><span class="ctrl-val">${config.s4_noteThreshold.toFixed(3)}</span></div>
+    </div>`;
+  }
+  controlsEl.innerHTML=html;
+  // Bind sliders
+  controlsEl.querySelectorAll('input[type=range]').forEach(inp=>{
+    inp.addEventListener('input',()=>{
+      const key=inp.dataset.cfg;
+      config[key]=parseFloat(inp.value);
+      inp.nextElementSibling.textContent=key.includes('Duration')?(config[key]/1000).toFixed(1)+'s':key.includes('Cooldown')||key==='s2_retrigger'?config[key]+'ms':config[key].toFixed(3);
+    });
+  });
+}
+
+// ─── DASHBOARD ───────────────────────────────────────────────────────
+function getDetStatus(){
+  if(state.activeScene===1)return'off';
+  if(state.activeScene===2)return state.hands?'on':state.handsConfidence>0?'fading':'off';
+  return state.pose?'on':state.poseConfidence>0?'fading':'off';
+}
+function updateDashboard(){
+  const det=getDetStatus();
+  const dl=det==='on'?'Tracking':det==='fading'?'Fading...':'No signal';
+  const el=Math.floor(state.time),m=Math.floor(el/60),s=el%60;
+  const ts=`${m}:${s.toString().padStart(2,'0')}`;
+  const sn=['','Celestial','Plexus','Ghost','Mandala'];
+  let rows='';
+  switch(state.activeScene){
+    case 1:rows=`<div class="dash-row"><span class="dash-label">Mode</span><span class="dash-value">Visual only</span></div><div class="dash-row"><span class="dash-label">Stars</span><span class="dash-value">${state.celestialParticles.length}</span></div><div class="dash-row"><span class="dash-label">Phase</span><span class="dash-value">${(Math.sin(state.time*.15)+1).toFixed(1)}</span></div>`;break;
+    case 2:{const hc=state.hands?state.hands.length:0,vl=Math.min(state.dashHandVelocity*300,100),sp=Math.min(state.dashFingerSpread*200,100);let g='--';if(state.dashFingerSpread<.15)g='Fist>Kick';else if(state.dashFingerSpread>.4)g='Open>HiHat';else if(state.dashFingerSpread>0)g='Mid>Snare';
+      rows=`<div class="dash-row"><span class="dash-label">Hands</span><span class="dash-value">${hc}</span></div><div class="dash-row"><span class="dash-label">Velocity</span><span class="dash-value"><span class="dash-bar"><span class="dash-bar-fill" style="width:${vl}%;background:#00e5ff"></span></span> ${Math.round(vl)}%</span></div><div class="dash-row"><span class="dash-label">Spread</span><span class="dash-value"><span class="dash-bar"><span class="dash-bar-fill" style="width:${sp}%;background:#00e5ff"></span></span></span></div><div class="dash-row"><span class="dash-label">Gesture</span><span class="dash-value">${g}</span></div>`;
+      state.dashHandVelocity*=.9;break}
+    case 3:{const en=Math.round(state.dashGhostEnergy*100);let cl='Blue',bc='#4488ff';if(state.dashGhostEnergy>.66){cl='Orange';bc='#ff8844'}else if(state.dashGhostEnergy>.33){cl='Purple';bc='#aa44dd'}
+      rows=`<div class="dash-row"><span class="dash-label">Energy</span><span class="dash-value"><span class="dash-bar"><span class="dash-bar-fill" style="width:${en}%;background:${bc}"></span></span> ${en}%</span></div><div class="dash-row"><span class="dash-label">Color</span><span class="dash-value">${cl}</span></div><div class="dash-row"><span class="dash-label">Trail</span><span class="dash-value">${state.poseHistory.length}/90</span></div><div class="dash-row"><span class="dash-label">Bell</span><span class="dash-value">${state.dashLastBellType||'--'}</span></div><div class="dash-row"><span class="dash-label">Count</span><span class="dash-value">${state.dashBellsTriggered}</span></div>`;break}
+    case 4:{const dn=Math.round(state.dashNoteDensity*100);
+      rows=`<div class="dash-row"><span class="dash-label">Scale</span><span class="dash-value">C Penta</span></div><div class="dash-row"><span class="dash-label">Range</span><span class="dash-value">C3—A4</span></div><div class="dash-row"><span class="dash-label">Note</span><span class="dash-value">${state.dashLastNote||'--'}</span></div><div class="dash-row"><span class="dash-label">Density</span><span class="dash-value"><span class="dash-bar"><span class="dash-bar-fill" style="width:${dn}%;background:#d4af37"></span></span> ${dn}%</span></div><div class="dash-row"><span class="dash-label">Symmetry</span><span class="dash-value">8-fold</span></div>`;
+      state.dashNoteDensity*=.97;break}
+  }
+  dashboardEl.innerHTML=`<h3>S${state.activeScene} ${sn[state.activeScene]}</h3><div class="dash-row"><span class="dash-label"><span class="dash-status ${det}"></span>${dl}</span><span class="dash-value">${ts}</span></div>${rows}`;
+}
+
+// ─── SCENE SWITCHING with fade ───────────────────────────────────────
+function switchScene(n){
+  if(n===state.activeScene||state.transitioning)return;
+  state.transitioning=true;
+  // Fade out
+  sceneFade.style.transition='opacity .25s';
+  sceneFade.style.opacity='1';
+  setTimeout(()=>{
+    // Do the actual switch
+    if(state.activeScene===3)state.poseHistory=[];
+    if(state.activeScene===4){mandalaCtx.fillStyle='#0a0a0a';mandalaCtx.fillRect(0,0,960,540)}
+    if(n===3){ghostCtx.fillStyle='#050514';ghostCtx.fillRect(0,0,960,540)}
+    state.activeScene=n;
+    state.dashHandVelocity=0;state.dashFingerSpread=0;state.dashBellsTriggered=0;
+    state.dashNoteDensity=0;state.dashGhostEnergy=0;state.dashLastNote='';state.dashLastBellType='';
+    document.querySelectorAll('.scene-btn').forEach(b=>{b.className='scene-btn';if(parseInt(b.dataset.scene)===n)b.classList.add(`active-${n}`)});
+    document.querySelectorAll('.preview-card').forEach(c=>{c.className='preview-card';if(parseInt(c.dataset.scene)===n)c.classList.add(`active-${n}`)});
+    switch(n){case 1:stopAllModels();break;case 2:startHands();break;case 3:case 4:startPose();break}
+    buildControls();
+    // Fade in
+    sceneFade.style.opacity='0';
+    setTimeout(()=>{state.transitioning=false},280);
+  },260);
+}
+
+// ─── FULLSCREEN ──────────────────────────────────────────────────────
+function toggleFullscreen(){
+  if(!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{});
+  else document.exitFullscreen();
+}
+
+// ─── CAMERA FLIP ─────────────────────────────────────────────────────
+function toggleFlip(){
+  config.cameraFlipped=!config.cameraFlipped;
+  document.getElementById('flipBtn').classList.toggle('on',config.cameraFlipped);
+  // Flip the main canvas rendering via CSS
+  mainCanvas.style.transform=config.cameraFlipped?'scaleX(-1)':'';
+  prevCanvases.forEach(c=>c.style.transform=config.cameraFlipped?'scaleX(-1)':'');
+}
+
+// ─── MAIN LOOP ───────────────────────────────────────────────────────
+let dashTimer=0;
+function render(){
+  state.time+=1/60;state.frameCount++;dashTimer++;
+  const W=mainCanvas.width,H=mainCanvas.height;
+  switch(state.activeScene){
+    case 1:renderCelestial(ctx,W,H,false);break;
+    case 2:renderPlexus(ctx,W,H,false);break;
+    case 3:renderGhost(ctx,W,H,false);break;
+    case 4:renderMandala(ctx,W,H,false);break;
+  }
+  // Previews
+  renderCelestial(prevCtxs[0],140,78,true);
+  renderPlexus(prevCtxs[1],140,78,true);
+  renderGhost(prevCtxs[2],140,78,true);
+  renderMandala(prevCtxs[3],140,78,true);
+  // Camera preview
+  if(dashTimer%2===0)renderCamPreview();
+  // Dashboard
+  if(dashTimer%6===0)updateDashboard();
+  requestAnimationFrame(render);
+}
+
+// ─── EVENTS ──────────────────────────────────────────────────────────
+overlay.addEventListener('click',()=>{initAudio();overlay.classList.add('hidden')});
+document.querySelectorAll('.scene-btn').forEach(b=>b.addEventListener('click',()=>switchScene(parseInt(b.dataset.scene))));
+document.querySelectorAll('.preview-card').forEach(c=>c.addEventListener('click',()=>switchScene(parseInt(c.dataset.scene))));
+document.getElementById('fsBtn').addEventListener('click',toggleFullscreen);
+document.getElementById('flipBtn').addEventListener('click',toggleFlip);
+document.addEventListener('keydown',e=>{
+  if(e.key>='1'&&e.key<='4'&&state.audioStarted)switchScene(parseInt(e.key));
+  if(e.key==='f'||e.key==='F')toggleFullscreen();
+  if(e.key==='m'||e.key==='M')toggleFlip();
+});
+
+// Init
+buildControls();
+render();
+</script>
+</body>
+</html>
